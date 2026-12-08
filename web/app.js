@@ -13,6 +13,9 @@ const state = {
   todayItems: [],
   calendarRows: [],
   routineRows: [],
+  tasks: [],
+  editingTaskID: null,
+  pendingDeleteTask: null,
   routinesDay: WEEKDAYS[new Date().getDay()],
 };
 
@@ -25,6 +28,15 @@ const elements = {
   todayView: document.querySelector("#today-view"),
   calendarView: document.querySelector("#calendar-view"),
   routinesView: document.querySelector("#routines-view"),
+  tasksView: document.querySelector("#tasks-view"),
+  taskLibrary: document.querySelector("#task-library"),
+  tasksEmpty: document.querySelector("#tasks-empty"),
+  tasksNotice: document.querySelector("#tasks-notice"),
+  deleteTaskDialog: document.querySelector("#delete-task-dialog"),
+  deleteTaskTitle: document.querySelector("#delete-task-title"),
+  deleteTaskError: document.querySelector("#delete-task-error"),
+  confirmDeleteTask: document.querySelector("#confirm-delete-task"),
+  cancelDeleteTask: document.querySelector("#cancel-delete-task"),
   todayTasks: document.querySelector("#today-tasks"),
   todayEmpty: document.querySelector("#today-empty"),
   todayProgress: document.querySelector("#today-progress"),
@@ -134,6 +146,7 @@ function currentRouteHash() {
     return `#calendar/${dateKey(state.visibleMonth).slice(0, 7)}/${dateKey(state.calendarSelectedDate)}`;
   }
   if (state.view === "routines") return "#routines";
+  if (state.view === "tasks") return "#tasks";
   return `#today/${dateKey(state.selectedDate)}`;
 }
 
@@ -148,6 +161,7 @@ function setView(view, { updateURL = true } = {}) {
   elements.todayView.hidden = view !== "today";
   elements.calendarView.hidden = view !== "calendar";
   elements.routinesView.hidden = view !== "routines";
+  elements.tasksView.hidden = view !== "tasks";
   elements.menuPanel.querySelectorAll("[data-view]").forEach((button) => {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -162,6 +176,7 @@ function setView(view, { updateURL = true } = {}) {
   if (view === "today") loadToday();
   if (view === "calendar") loadCalendar();
   if (view === "routines") loadRoutines();
+  if (view === "tasks") loadTasks();
 }
 
 function applyRouteFromHash() {
@@ -182,6 +197,10 @@ function applyRouteFromHash() {
   }
   if (view === "routines") {
     setView("routines", { updateURL: false });
+    return;
+  }
+  if (view === "tasks") {
+    setView("tasks", { updateURL: false });
     return;
   }
   if (view === "today" && parts[1]) {
@@ -475,6 +494,148 @@ function changeMonth(offset) {
   loadCalendar();
 }
 
+async function loadTasks() {
+  clearNotice(elements.tasksNotice);
+  elements.tasksEmpty.hidden = true;
+  elements.taskLibrary.replaceChildren(...Array.from({ length: 3 }, () => {
+    const skeleton = document.createElement("li");
+    skeleton.className = "skeleton-row";
+    skeleton.setAttribute("aria-hidden", "true");
+    return skeleton;
+  }));
+  try {
+    const rows = await api("/tasks");
+    state.tasks = rows.map((row) => ({
+      id: Number(field(row, "ID", "id")),
+      name: String(field(row, "Name", "name") ?? "Activity"),
+    }));
+    renderTaskLibrary();
+  } catch (error) {
+    elements.taskLibrary.replaceChildren();
+    showNotice(elements.tasksNotice, error.message || "Could not load tasks.", loadTasks);
+  }
+}
+
+function renderTaskLibrary() {
+  elements.taskLibrary.replaceChildren();
+  elements.tasksEmpty.hidden = state.tasks.length !== 0;
+
+  state.tasks.forEach((task) => {
+    const row = document.createElement("li");
+    row.className = "task-library-row";
+
+    if (state.editingTaskID === task.id) {
+      const form = document.createElement("form");
+      form.className = "task-edit-form";
+      const label = document.createElement("label");
+      label.className = "task-edit-field";
+      const labelText = document.createElement("span");
+      labelText.textContent = "Activity name";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.name = "name";
+      input.value = task.name;
+      input.maxLength = 100;
+      input.required = true;
+      label.append(labelText, input);
+
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "primary-button";
+      save.textContent = "Save";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "quiet-button";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", () => {
+        state.editingTaskID = null;
+        renderTaskLibrary();
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const name = input.value.trim();
+        save.disabled = true;
+        save.textContent = "Saving…";
+        clearNotice(elements.tasksNotice);
+        try {
+          const updated = await api(`/tasks/${task.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ name }),
+            headers: { "Content-Type": "application/json" },
+          });
+          const updatedName = String(field(updated, "Name", "name") ?? name);
+          state.tasks = state.tasks.map((item) => item.id === task.id ? { ...item, name: updatedName } : item);
+          state.editingTaskID = null;
+          renderTaskLibrary();
+        } catch (error) {
+          save.disabled = false;
+          save.textContent = "Save";
+          showNotice(elements.tasksNotice, error.message || "Could not update this task.");
+        }
+      });
+      form.append(label, save, cancel);
+      row.append(form);
+    } else {
+      const name = document.createElement("span");
+      name.className = "task-library-name";
+      name.textContent = task.name;
+
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "quiet-button task-action";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", `Edit ${task.name}`);
+      edit.addEventListener("click", () => {
+        state.editingTaskID = task.id;
+        renderTaskLibrary();
+        elements.taskLibrary.querySelector("input[name='name']")?.focus();
+      });
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "delete-button task-action";
+      remove.textContent = "Delete";
+      remove.setAttribute("aria-label", `Delete ${task.name}`);
+      remove.addEventListener("click", () => openTaskDeleteDialog(task));
+      row.append(name, edit, remove);
+    }
+    elements.taskLibrary.append(row);
+  });
+}
+
+function openTaskDeleteDialog(task) {
+  state.pendingDeleteTask = task;
+  elements.deleteTaskTitle.textContent = `Delete “${task.name}”?`;
+  elements.deleteTaskError.hidden = true;
+  elements.deleteTaskError.textContent = "";
+  elements.deleteTaskDialog.showModal();
+}
+
+async function confirmTaskDelete() {
+  const task = state.pendingDeleteTask;
+  if (!task) return;
+  elements.confirmDeleteTask.disabled = true;
+  elements.cancelDeleteTask.disabled = true;
+  elements.confirmDeleteTask.textContent = "Deleting…";
+  elements.deleteTaskError.hidden = true;
+  try {
+    await api(`/tasks/${task.id}`, { method: "DELETE" });
+    state.tasks = state.tasks.filter((item) => item.id !== task.id);
+    state.editingTaskID = null;
+    state.pendingDeleteTask = null;
+    elements.deleteTaskDialog.close();
+    renderTaskLibrary();
+  } catch (error) {
+    elements.deleteTaskError.textContent = error.message || "Could not delete this task.";
+    elements.deleteTaskError.hidden = false;
+  } finally {
+    elements.confirmDeleteTask.disabled = false;
+    elements.cancelDeleteTask.disabled = false;
+    elements.confirmDeleteTask.textContent = "Delete task";
+  }
+}
+
 function renderRoutineRows() {
   elements.routineList.replaceChildren();
   elements.routineCount.textContent = `${state.routineRows.length} ${state.routineRows.length === 1 ? "routine" : "routines"}`;
@@ -606,6 +767,11 @@ document.querySelector("#previous-month").addEventListener("click", () => change
 document.querySelector("#next-month").addEventListener("click", () => changeMonth(1));
 elements.routineForm.addEventListener("submit", submitRoutine);
 elements.routineListDay.addEventListener("change", loadRoutines);
+elements.confirmDeleteTask.addEventListener("click", confirmTaskDelete);
+elements.deleteTaskDialog.addEventListener("close", () => {
+  state.pendingDeleteTask = null;
+  elements.deleteTaskError.hidden = true;
+});
 window.addEventListener("popstate", applyRouteFromHash);
 
 

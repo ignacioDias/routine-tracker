@@ -46,6 +46,9 @@
           <button class="menu-item" type="button" data-view="routines">
             <span>Routines</span><span class="menu-detail">Weekly schedule</span>
           </button>
+          <button class="menu-item" type="button" data-view="tasks">
+            <span>Tasks</span><span class="menu-detail">Update or remove activities</span>
+          </button></span>
         </nav>
       </header>
 
@@ -110,6 +113,21 @@
           </section>
         </section>
 
+        <section class="view tasks-view" id="tasks-view" aria-labelledby="tasks-title" hidden>
+          <div class="section-heading">
+            <div>
+              <h2 id="tasks-title">All tasks</h2>
+              <p>Update an activity or remove it with its schedules and history.</p>
+            </div>
+          </div>
+          <div class="notice" id="tasks-notice" role="status" aria-live="polite" hidden></div>
+          <ol class="task-library" id="task-library" aria-label="All activities"></ol>
+          <div class="empty-state compact-empty" id="tasks-empty" hidden>
+            <p>You haven’t added any tasks yet.</p>
+            <button class="quiet-button" type="button" data-view="routines">Create a routine</button>
+          </div>
+        </section>
+
         <section class="view routines-view" id="routines-view" aria-labelledby="routines-title" hidden>
           <div class="section-heading routines-heading">
             <div>
@@ -124,7 +142,7 @@
               <input name="name" type="text" maxlength="100" autocomplete="off" placeholder="For example, evening walk" required>
             </label>
             <fieldset class="weekday-picker" id="routine-days" aria-required="true">
-              <legend>Day</legend>s</legend>
+              <legend>Days</legend>
               <span class="weekday-hint">Choose one or more days</span>
               <div class="weekday-options">
                 <label class="weekday-option"><input type="checkbox" name="weekdays" value="monday"><span>Mon</span></label>
@@ -168,6 +186,17 @@
         </section>
       </main>
 
+      <dialog class="confirm-dialog" id="delete-task-dialog" aria-labelledby="delete-task-title">
+        <form method="dialog" class="confirm-content">
+          <h2 id="delete-task-title">Delete task?</h2>
+          <p id="delete-task-copy">Its schedules and completion history will also be deleted.</p>
+          <p class="dialog-error" id="delete-task-error" role="alert" hidden></p>
+          <div class="confirm-actions">
+            <button class="quiet-button" id="cancel-delete-task" value="cancel">Keep task</button>
+            <button class="delete-confirm" id="confirm-delete-task" type="button">Delete task</button>
+          </div>
+        </form>
+      </dialog>
       <div class="global-notice" id="global-notice" role="alert" aria-live="assertive" hidden></div>
     </div>
   </body>

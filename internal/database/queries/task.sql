@@ -13,3 +13,8 @@ RETURNING *;
 -- name: DeleteTask :execrows
 DELETE FROM task
 WHERE id = $1;
+
+-- name: GetAllTasks :many
+SELECT *
+FROM task
+ORDER BY name, id;

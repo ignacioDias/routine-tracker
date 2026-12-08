@@ -29,6 +29,7 @@ var (
 type TaskService interface {
 	CreateTask(ctx context.Context, name string) (sqlc.Task, error)
 	DeleteTask(ctx context.Context, id string) error
+	GetAllTasks(ctx context.Context) ([]sqlc.Task, error)
 	GetTasksFromDay(ctx context.Context, day string) ([]sqlc.GetTasksByWeekdayRow, error)
 	UpdateTask(ctx context.Context, id string, name string) (sqlc.Task, error)
 }
@@ -62,6 +63,10 @@ func (s *taskService) DeleteTask(ctx context.Context, id string) error {
 		return ErrTaskNotFound
 	}
 	return nil
+}
+
+func (s *taskService) GetAllTasks(ctx context.Context) ([]sqlc.Task, error) {
+	return s.queries.GetAllTasks(ctx)
 }
 
 func (s *taskService) GetTasksFromDay(ctx context.Context, day string) ([]sqlc.GetTasksByWeekdayRow, error) {

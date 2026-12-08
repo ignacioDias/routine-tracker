@@ -35,6 +35,7 @@ func (r *Router) SetupRoutes() error {
 	r.engine.StaticFile("/app.js", "./web/app.js")
 
 	r.engine.GET(apiPrefix+"tasks/day/:day", r.taskHandler.GetTasksFromDay)
+	r.engine.GET(apiPrefix+"tasks", r.taskHandler.GetAllTasks)
 	r.engine.POST(apiPrefix+"tasks", r.taskHandler.CreateTask)
 	r.engine.PUT(apiPrefix+"tasks/:id", r.taskHandler.UpdateTask)
 	r.engine.DELETE(apiPrefix+"tasks/:id", r.taskHandler.DeleteTask)

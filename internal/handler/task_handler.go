@@ -15,6 +15,7 @@ type TaskHandler interface {
 	CreateTask(c *gin.Context)
 	UpdateTask(c *gin.Context)
 	DeleteTask(c *gin.Context)
+	GetAllTasks(c *gin.Context)
 	GetTasksFromDay(c *gin.Context)
 }
 
@@ -88,6 +89,19 @@ func (h *taskHandler) DeleteTask(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "task deleted"})
+}
+
+func (h *taskHandler) GetAllTasks(c *gin.Context) {
+	tasks, err := h.taskService.GetAllTasks(c.Request.Context())
+	if err != nil {
+		fmt.Printf("error getting tasks: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "error getting tasks"})
+		return
+	}
+	if tasks == nil {
+		tasks = []sqlc.Task{}
+	}
+	c.JSON(http.StatusOK, tasks)
 }
 
 func (h *taskHandler) GetTasksFromDay(c *gin.Context) {
