@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="See your daily routines, mark them complete, and browse your month.">
+
+    <title>Routine, your day at a glance</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-frame">
+      <header class="app-header">
+        <div class="brand-side">
+          <button class="icon-button menu-toggle" id="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="menu-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <a class="wordmark" href="#today" aria-label="Routine, today">routine</a>
+        </div>
+
+        <div class="day-switcher" id="day-switcher">
+          <button class="icon-button day-arrow" id="previous-day" type="button" aria-label="Show previous day">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
+          </button>
+          <div class="day-heading">
+            <h1 id="day-name">Your day</h1>
+            <time id="day-date"></time>
+          </div>
+          <button class="icon-button day-arrow" id="next-day" type="button" aria-label="Show next day">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7" /></svg>
+          </button>
+        </div>
+
+        <div class="header-action">
+          <button class="text-button" id="today-button" type="button" hidden>Back to today</button>
+        </div>
+
+        <nav class="menu-panel" id="menu-panel" aria-label="Main navigation" hidden>
+          <button class="menu-item" type="button" data-view="today" aria-current="page">
+            <span>Today</span><span class="menu-detail">Your daily list</span>
+          </button>
+          <button class="menu-item" type="button" data-view="calendar">
+            <span>Calendar</span><span class="menu-detail">The month ahead</span>
+          </button>
+          <button class="menu-item" type="button" data-view="routines">
+            <span>Routines</span><span class="menu-detail">Weekly schedule</span>
+          </button>
+        </nav>
+      </header>
+
+      <main id="main-content">
+        <section class="view today-view" id="today-view" aria-labelledby="today-title">
+          <div class="day-overview">
+            <div>
+              <p class="date-context" id="today-title">Your activities</p>
+              <p class="day-note" id="today-note">A little progress, one task at a time.</p>
+            </div>
+            <div class="progress-block" aria-live="polite">
+              <p class="progress-copy" id="today-progress">Loading your day</p>
+              <div class="progress-track" role="progressbar" aria-label="Daily completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="today-progress-bar">
+                <span class="progress-fill"></span>
+              </div>
+            </div>
+          </div>
+          <div class="notice" id="today-notice" role="status" aria-live="polite" hidden></div>
+          <ol class="task-list" id="today-tasks" aria-label="Activities for this day"></ol>
+          <div class="empty-state" id="today-empty">
+            <span class="empty-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32"><path d="M8 16.5 13.3 22 24 10.5" /></svg>
+            </span>
+            <h2 id="empty-title">Your day is open</h2>
+            <p id="empty-copy">There are no activities scheduled for this day.</p>
+            <button class="quiet-button" type="button" data-view="routines">Add a routine</button>
+          </div>
+        </section>
+
+        <section class="view calendar-view" id="calendar-view" aria-labelledby="calendar-title" hidden>
+          <div class="section-heading">
+            <div>
+              <h2 id="calendar-title">Calendar</h2>
+              <p>Every scheduled activity, in its place.</p>
+            </div>
+            <div class="month-switcher">
+              <button class="icon-button" id="previous-month" type="button" aria-label="Previous month">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
+              </button>
+              <h3 id="month-title">This month</h3>
+              <button class="icon-button" id="next-month" type="button" aria-label="Next month">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="notice" id="calendar-notice" role="status" aria-live="polite" hidden></div>
+          <div class="calendar-surface">
+            <div class="calendar-weekdays" aria-hidden="true">
+              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+            </div>
+            <div class="calendar-grid" id="calendar-grid" aria-label="Calendar days"></div>
+          </div>
+          <section class="selected-day" aria-labelledby="selected-day-title">
+            <div class="selected-day-heading">
+              <h3 id="selected-day-title">Select a day</h3>
+              <p id="selected-day-count"></p>
+            </div>
+            <ol class="task-list" id="calendar-tasks" aria-label="Activities for selected day"></ol>
+            <div class="empty-state compact-empty" id="calendar-empty" hidden>
+              <p>No activities scheduled for this date.</p>
+            </div>
+          </section>
+        </section>
+
+        <section class="view routines-view" id="routines-view" aria-labelledby="routines-title" hidden>
+          <div class="section-heading routines-heading">
+            <div>
+              <h2 id="routines-title">Build your rhythm</h2>
+              <p>Add an activity and choose when it belongs in your week.</p>
+            </div>
+          </div>
+          <div class="notice" id="routines-notice" role="status" aria-live="polite" hidden></div>
+          <form class="routine-form" id="routine-form">
+            <label class="field field-name">
+              <span>Activity</span>
+              <input name="name" type="text" maxlength="100" autocomplete="off" placeholder="For example, evening walk" required>
+            </label>
+            <fieldset class="weekday-picker" id="routine-days" aria-required="true">
+              <legend>Day</legend>s</legend>
+              <span class="weekday-hint">Choose one or more days</span>
+              <div class="weekday-options">
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="monday"><span>Mon</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="tuesday"><span>Tue</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="wednesday"><span>Wed</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="thursday"><span>Thu</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="friday"><span>Fri</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="saturday"><span>Sat</span></label>
+                <label class="weekday-option"><input type="checkbox" name="weekdays" value="sunday"><span>Sun</span></label>
+              </div>
+            </fieldset>
+            <label class="field field-number">
+              <span>Hour</span>
+              <input name="hours" type="number" min="0" max="23" inputmode="numeric" placeholder="08" required>
+            </label>
+            <label class="field field-number">
+              <span>Minute</span>
+              <input name="minute" type="number" min="0" max="59" inputmode="numeric" placeholder="30" required>
+            </label>
+            <button class="primary-button" id="add-routine-button" type="submit">Add routine</button>
+          </form>
+          <div class="routine-list-heading">
+            <label class="field routine-day-filter">
+              <span>Show routines for</span>
+              <select id="routine-list-day">
+                <option value="monday">Monday</option>
+                <option value="tuesday">Tuesday</option>
+                <option value="wednesday">Wednesday</option>
+                <option value="thursday">Thursday</option>
+                <option value="friday">Friday</option>
+                <option value="saturday">Saturday</option>
+                <option value="sunday">Sunday</option>
+              </select>
+            </label>
+            <p id="routine-count"></p>
+          </div>
+          <ol class="routine-list" id="routine-list" aria-label="Scheduled routines"></ol>
+          <div class="empty-state compact-empty" id="routines-empty" hidden>
+            <p>Nothing is scheduled for this day yet.</p>
+          </div>
+        </section>
+      </main>
+
+      <div class="global-notice" id="global-notice" role="alert" aria-live="assertive" hidden></div>
+    </div>
+  </body>
+</html>

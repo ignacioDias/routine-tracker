@@ -1,0 +1,613 @@
+document.documentElement.classList.add("js");
+
+const API = "/api/v1";
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_FORMAT = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
+const state = {
+  view: "today",
+  selectedDate: startOfDay(new Date()),
+  visibleMonth: startOfMonth(new Date()),
+  calendarSelectedDate: startOfDay(new Date()),
+  todayItems: [],
+  calendarRows: [],
+  routineRows: [],
+  routinesDay: WEEKDAYS[new Date().getDay()],
+};
+
+const elements = {
+  menuToggle: document.querySelector("#menu-toggle"),
+  menuPanel: document.querySelector("#menu-panel"),
+  dayName: document.querySelector("#day-name"),
+  dayDate: document.querySelector("#day-date"),
+  todayButton: document.querySelector("#today-button"),
+  todayView: document.querySelector("#today-view"),
+  calendarView: document.querySelector("#calendar-view"),
+  routinesView: document.querySelector("#routines-view"),
+  todayTasks: document.querySelector("#today-tasks"),
+  todayEmpty: document.querySelector("#today-empty"),
+  todayProgress: document.querySelector("#today-progress"),
+  todayProgressBar: document.querySelector("#today-progress-bar"),
+  todayNotice: document.querySelector("#today-notice"),
+  monthTitle: document.querySelector("#month-title"),
+  calendarGrid: document.querySelector("#calendar-grid"),
+  calendarTasks: document.querySelector("#calendar-tasks"),
+  calendarEmpty: document.querySelector("#calendar-empty"),
+  selectedDayTitle: document.querySelector("#selected-day-title"),
+  selectedDayCount: document.querySelector("#selected-day-count"),
+  routineForm: document.querySelector("#routine-form"),
+  routineDays: document.querySelector("#routine-days"),
+  routineListDay: document.querySelector("#routine-list-day"),
+  routineList: document.querySelector("#routine-list"),
+  routineEmpty: document.querySelector("#routines-empty"),
+  routineCount: document.querySelector("#routine-count"),
+  globalNotice: document.querySelector("#global-notice"),
+};
+
+function startOfDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function startOfMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function dateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseLocalDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
+    ? parsed
+    : null;
+}
+
+function field(row, ...names) {
+  for (const name of names) {
+    if (row && Object.prototype.hasOwnProperty.call(row, name)) return row[name];
+  }
+  return undefined;
+}
+
+function unwrapPgValue(value) {
+  if (!value || typeof value !== "object" || !("Valid" in value)) return value;
+  if (!value.Valid) return null;
+  return value.Int64 ?? value.Int32 ?? value.String ?? value.Time ?? value.Bool ?? null;
+}
+
+function normalizeDate(value) {
+  const unwrapped = unwrapPgValue(value);
+  if (typeof unwrapped === "string") return unwrapped.slice(0, 10);
+  if (unwrapped && typeof unwrapped === "object" && "Time" in unwrapped) {
+    return String(unwrapped.Time).slice(0, 10);
+  }
+  return "";
+}
+
+function normalizedTask(row) {
+  return {
+    id: Number(field(row, "ScheduledTaskID", "scheduled_task_id", "scheduledTaskID")),
+    taskId: Number(field(row, "TaskID", "task_id", "taskID")),
+    name: String(field(row, "Name", "name", "TaskName", "task_name") ?? "Activity"),
+    weekday: String(field(row, "Weekday", "weekday") ?? ""),
+    hours: Number(field(row, "Hours", "hours") ?? 0),
+    minute: Number(field(row, "Minute", "minute") ?? 0),
+    completed: Boolean(field(row, "Completed", "completed") ?? false),
+    completionId: unwrapPgValue(field(row, "ID", "id", "TaskCompletionID", "task_completion_id")) ?? null,
+    scheduledDate: normalizeDate(field(row, "ScheduledDate", "scheduled_date")),
+  };
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const body = contentType.includes("application/json") ? await response.json() : null;
+  if (!response.ok) {
+    throw new Error(body?.error || `Request failed (${response.status})`);
+  }
+  return body;
+}
+
+function jsonBody(value) {
+  return { method: "POST", body: JSON.stringify(value) };
+}
+
+function pushRoute(hash) {
+  if (window.location.hash !== hash) history.pushState(null, "", hash);
+}
+
+function currentRouteHash() {
+  if (state.view === "calendar") {
+    return `#calendar/${dateKey(state.visibleMonth).slice(0, 7)}/${dateKey(state.calendarSelectedDate)}`;
+  }
+  if (state.view === "routines") return "#routines";
+  return `#today/${dateKey(state.selectedDate)}`;
+}
+
+function closeMenu() {
+  elements.menuPanel.hidden = true;
+  elements.menuToggle.setAttribute("aria-expanded", "false");
+  elements.menuToggle.setAttribute("aria-label", "Open navigation");
+}
+
+function setView(view, { updateURL = true } = {}) {
+  state.view = view;
+  elements.todayView.hidden = view !== "today";
+  elements.calendarView.hidden = view !== "calendar";
+  elements.routinesView.hidden = view !== "routines";
+  elements.menuPanel.querySelectorAll("[data-view]").forEach((button) => {
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  elements.todayButton.hidden = view !== "today" || dateKey(state.selectedDate) === dateKey(new Date());
+  document.querySelectorAll("#day-switcher").forEach((item) => {
+    item.hidden = view !== "today";
+  });
+  if (updateURL) pushRoute(currentRouteHash());
+  closeMenu();
+
+  if (view === "today") loadToday();
+  if (view === "calendar") loadCalendar();
+  if (view === "routines") loadRoutines();
+}
+
+function applyRouteFromHash() {
+  const parts = window.location.hash.slice(1).split("/");
+  const view = parts[0];
+  if (view === "calendar") {
+    const month = parts[1];
+    const selected = parts[2];
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+      const [year, monthNumber] = month.split("-").map(Number);
+      state.visibleMonth = new Date(year, monthNumber - 1, 1);
+    }
+    state.calendarSelectedDate = selected && parseLocalDate(selected)
+      ? parseLocalDate(selected)
+      : new Date(state.visibleMonth.getFullYear(), state.visibleMonth.getMonth(), 1);
+    setView("calendar", { updateURL: false });
+    return;
+  }
+  if (view === "routines") {
+    setView("routines", { updateURL: false });
+    return;
+  }
+  if (view === "today" && parts[1]) {
+    const parsed = parseLocalDate(parts[1]);
+    if (parsed) state.selectedDate = parsed;
+  }
+  setView("today", { updateURL: false });
+}
+
+function showNotice(container, message, retry) {
+  container.replaceChildren();
+  container.hidden = false;
+  const text = document.createElement("span");
+  text.textContent = message;
+  container.append(text);
+  if (retry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "retry-button";
+    button.textContent = "Try again";
+    button.addEventListener("click", retry, { once: true });
+    container.append(button);
+  }
+}
+
+function clearNotice(container) {
+  container.hidden = true;
+  container.replaceChildren();
+}
+
+function showGlobalNotice(message, retry) {
+  elements.globalNotice.replaceChildren();
+  const text = document.createElement("span");
+  text.textContent = message;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "retry-button";
+  button.textContent = "Try again";
+  button.addEventListener("click", async () => {
+    elements.globalNotice.hidden = true;
+    await retry();
+  }, { once: true });
+  elements.globalNotice.append(text, button);
+  elements.globalNotice.hidden = false;
+}
+
+function setDayHeader() {
+  elements.dayName.textContent = WEEKDAY_LABELS[state.selectedDate.getDay()];
+  elements.dayDate.dateTime = dateKey(state.selectedDate);
+  elements.dayDate.textContent = DATE_FORMAT.format(state.selectedDate);
+  elements.todayButton.hidden = dateKey(state.selectedDate) === dateKey(new Date());
+}
+
+function renderProgress(items) {
+  const completed = items.filter((item) => item.completed).length;
+  const total = items.length;
+  elements.todayProgress.textContent = total === 0
+    ? "No activities yet"
+    : `${completed} of ${total} complete`;
+  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
+  elements.todayProgressBar.setAttribute("aria-valuenow", String(percentage));
+  elements.todayProgressBar.setAttribute("aria-valuetext", `${completed} of ${total} activities complete`);
+  elements.todayProgressBar.querySelector(".progress-fill").style.transform = `scaleX(${percentage / 100})`;
+  document.querySelector("#empty-title").textContent = total > 0 && completed === total
+    ? "A good day, done"
+    : "Your day is open";
+  document.querySelector("#empty-copy").textContent = total > 0 && completed === total
+    ? "You’ve checked off everything on your list."
+    : "There are no activities scheduled for this day.";
+}
+
+function formatTime(hours, minute) {
+  return `${String(hours).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function makeCheckIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("check-mark");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "m5 12.5 4.2 4.2L19 7");
+  svg.append(path);
+  return svg;
+}
+
+function renderTaskList(container, items, date, { showEmpty = false, onChange = null } = {}) {
+  container.replaceChildren();
+  items.forEach((item) => {
+    const row = document.createElement("li");
+    row.className = `task-row${item.completed ? " is-complete" : ""}${item.saving ? " is-saving" : ""}`;
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = `check-button${item.completed ? " is-complete" : ""}`;
+    toggle.setAttribute("aria-pressed", String(item.completed));
+    toggle.setAttribute("aria-label", item.completed ? `Mark ${item.name} not done` : `Mark ${item.name} done`);
+    toggle.disabled = Boolean(item.saving);
+    toggle.append(makeCheckIcon());
+    toggle.addEventListener("click", () => toggleTask(item, container, items, date, onChange));
+
+    const copy = document.createElement("div");
+    copy.className = "task-copy";
+    const main = document.createElement("div");
+    main.className = "task-main";
+    const name = document.createElement("p");
+    name.className = "task-name";
+    name.textContent = item.name;
+    const time = document.createElement("time");
+    time.className = "task-time";
+    time.textContent = formatTime(item.hours, item.minute);
+    main.append(name, time);
+    const subtitle = document.createElement("p");
+    subtitle.className = "task-subtitle";
+    subtitle.textContent = item.completed ? "Complete for this day" : "Scheduled for this day";
+    copy.append(main, subtitle);
+
+    const status = document.createElement("span");
+    status.className = "task-status";
+    status.textContent = item.completed ? "Done" : "";
+    row.append(toggle, copy, status);
+    container.append(row);
+  });
+  if (showEmpty) showEmpty.hidden = items.length !== 0;
+  if (onChange) onChange(items);
+}
+
+async function toggleTask(item, container, items, date, onChange) {
+  if (item.saving) return;
+  const previousCompleted = item.completed;
+  const previousCompletionID = item.completionId;
+  item.completed = !previousCompleted;
+  item.saving = true;
+  renderTaskList(container, items, date, { showEmpty: container === elements.todayTasks ? elements.todayEmpty : elements.calendarEmpty, onChange });
+
+  try {
+    let result;
+    if (item.completionId) {
+      result = await api(`/task-completions/${item.completionId}/toggle`, { method: "PATCH" });
+    } else {
+      result = await api("/task-completions", jsonBody({
+        scheduled_task_id: item.id,
+        scheduled_date: date,
+        completed: true,
+      }));
+    }
+    item.completed = Boolean(field(result, "Completed", "completed"));
+    item.completionId = Number(field(result, "ID", "id")) || item.completionId;
+    item.saving = false;
+    clearNotice(elements.globalNotice);
+    renderTaskList(container, items, date, { showEmpty: container === elements.todayTasks ? elements.todayEmpty : elements.calendarEmpty, onChange });
+    if (container === elements.todayTasks) renderProgress(items);
+    if (container === elements.calendarTasks) renderCalendarGrid();
+  } catch (error) {
+    item.completed = previousCompleted;
+    item.completionId = previousCompletionID;
+    item.saving = false;
+    renderTaskList(container, items, date, { showEmpty: container === elements.todayTasks ? elements.todayEmpty : elements.calendarEmpty, onChange });
+    if (container === elements.todayTasks) renderProgress(items);
+    showGlobalNotice(error.message || "Could not save the completion.", async () => toggleTask(item, container, items, date, onChange));
+  }
+}
+
+async function loadToday() {
+  setDayHeader();
+  clearNotice(elements.todayNotice);
+  elements.todayTasks.replaceChildren(...Array.from({ length: 3 }, () => {
+    const skeleton = document.createElement("li");
+    skeleton.className = "skeleton-row";
+    skeleton.setAttribute("aria-hidden", "true");
+    return skeleton;
+  }));
+  elements.todayEmpty.hidden = true;
+  elements.todayProgress.textContent = "Loading your day";
+
+  const date = dateKey(state.selectedDate);
+  const weekday = WEEKDAYS[state.selectedDate.getDay()];
+  try {
+    const [taskRows, completionRows] = await Promise.all([
+      api(`/tasks/day/${weekday}`),
+      api(`/task-completions/date/${date}`),
+    ]);
+    const completions = new Map(completionRows.map((row) => [
+      Number(field(row, "ScheduledTaskID", "scheduled_task_id")),
+      row,
+    ]));
+    state.todayItems = taskRows.map((row) => {
+      const item = normalizedTask(row);
+      const completion = completions.get(item.id);
+      if (completion) {
+        item.completed = Boolean(field(completion, "Completed", "completed"));
+        item.completionId = field(completion, "ID", "id") ?? null;
+      }
+      return item;
+    });
+    renderTaskList(elements.todayTasks, state.todayItems, date, {
+      showEmpty: elements.todayEmpty,
+      onChange: renderProgress,
+    });
+    renderProgress(state.todayItems);
+  } catch (error) {
+    elements.todayTasks.replaceChildren();
+    showNotice(elements.todayNotice, error.message || "Could not load this day.", loadToday);
+    elements.todayProgress.textContent = "Couldn’t load your day";
+  }
+}
+
+function updateSelectedDay(date, updateURL = true) {
+  state.calendarSelectedDate = startOfDay(date);
+  if (updateURL) pushRoute(currentRouteHash());
+  renderCalendarGrid();
+  renderCalendarTasks();
+}
+
+function renderCalendarGrid() {
+  const year = state.visibleMonth.getFullYear();
+  const month = state.visibleMonth.getMonth();
+  const first = new Date(year, month, 1);
+  const dayCount = new Date(year, month + 1, 0).getDate();
+  const leading = (first.getDay() + 6) % 7;
+  elements.monthTitle.textContent = MONTH_FORMAT.format(state.visibleMonth);
+  elements.calendarGrid.replaceChildren();
+
+  for (let index = 0; index < leading; index += 1) {
+    const blank = document.createElement("span");
+    blank.className = "calendar-blank";
+    blank.setAttribute("aria-hidden", "true");
+    elements.calendarGrid.append(blank);
+  }
+
+  const counts = new Map();
+  state.calendarRows.forEach((row) => {
+    counts.set(row.scheduledDate, (counts.get(row.scheduledDate) || 0) + 1);
+  });
+  for (let day = 1; day <= dayCount; day += 1) {
+    const date = new Date(year, month, day);
+    const key = dateKey(date);
+    const count = counts.get(key) || 0;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `calendar-day${key === dateKey(state.calendarSelectedDate) ? " is-selected" : ""}${key === dateKey(new Date()) ? " is-today" : ""}`;
+    button.setAttribute("aria-pressed", String(key === dateKey(state.calendarSelectedDate)));
+    button.setAttribute("aria-label", `${WEEKDAY_LABELS[date.getDay()]}, ${DATE_FORMAT.format(date)}, ${count} ${count === 1 ? "activity" : "activities"}`);
+    const number = document.createElement("span");
+    number.className = "calendar-number";
+    number.textContent = String(day);
+    const countLabel = document.createElement("span");
+    countLabel.className = "calendar-count";
+    countLabel.textContent = count ? `${count} ${count === 1 ? "activity" : "activities"}` : "";
+    button.append(number, countLabel);
+    button.addEventListener("click", () => updateSelectedDay(date));
+    elements.calendarGrid.append(button);
+  }
+}
+
+function renderCalendarTasks() {
+  const selectedKey = dateKey(state.calendarSelectedDate);
+  const items = state.calendarRows.filter((row) => row.scheduledDate === selectedKey);
+  elements.selectedDayTitle.textContent = DATE_FORMAT.format(state.calendarSelectedDate);
+  elements.selectedDayCount.textContent = items.length ? `${items.length} ${items.length === 1 ? "activity" : "activities"}` : "";
+  renderTaskList(elements.calendarTasks, items, selectedKey, { showEmpty: elements.calendarEmpty });
+  elements.calendarEmpty.hidden = items.length !== 0;
+}
+
+async function loadCalendar() {
+  const month = dateKey(state.visibleMonth).slice(0, 7);
+  clearNotice(document.querySelector("#calendar-notice"));
+  elements.calendarGrid.replaceChildren();
+  elements.calendarTasks.replaceChildren();
+  elements.calendarEmpty.hidden = true;
+  try {
+    const rows = await api(`/calendar/${month}`);
+    state.calendarRows = rows.map((row) => {
+      const task = normalizedTask(row);
+      task.name = String(field(row, "TaskName", "task_name", "Name", "name") ?? "Activity");
+      task.scheduledDate = normalizeDate(field(row, "ScheduledDate", "scheduled_date"));
+      task.completionId = unwrapPgValue(field(row, "TaskCompletionID", "task_completion_id"));
+      return task;
+    });
+    renderCalendarGrid();
+    renderCalendarTasks();
+  } catch (error) {
+    showNotice(document.querySelector("#calendar-notice"), error.message || "Could not load this month.", loadCalendar);
+  }
+}
+
+function changeMonth(offset) {
+  state.visibleMonth = new Date(state.visibleMonth.getFullYear(), state.visibleMonth.getMonth() + offset, 1);
+  state.calendarSelectedDate = new Date(state.visibleMonth.getFullYear(), state.visibleMonth.getMonth(), 1);
+  pushRoute(currentRouteHash());
+  loadCalendar();
+}
+
+function renderRoutineRows() {
+  elements.routineList.replaceChildren();
+  elements.routineCount.textContent = `${state.routineRows.length} ${state.routineRows.length === 1 ? "routine" : "routines"}`;
+  elements.routineEmpty.hidden = state.routineRows.length !== 0;
+  state.routineRows.forEach((item) => {
+    const row = document.createElement("li");
+    row.className = "routine-row";
+    const name = document.createElement("span");
+    name.className = "routine-name";
+    name.textContent = item.name;
+    const time = document.createElement("time");
+    time.className = "routine-time";
+    time.textContent = formatTime(item.hours, item.minute);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "delete-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
+    remove.addEventListener("click", async () => {
+      remove.disabled = true;
+      try {
+        await api(`/scheduled-tasks/${item.id}`, { method: "DELETE" });
+        await loadRoutines();
+      } catch (error) {
+        remove.disabled = false;
+        showNotice(document.querySelector("#routines-notice"), error.message || "Could not remove this routine.", loadRoutines);
+      }
+    });
+    row.append(name, time, remove);
+    elements.routineList.append(row);
+  });
+}
+
+async function loadRoutines() {
+  const day = elements.routineListDay.value || state.routinesDay;
+  state.routinesDay = day;
+  clearNotice(document.querySelector("#routines-notice"));
+  elements.routineList.replaceChildren();
+  try {
+    const rows = await api(`/scheduled-tasks/day/${day}`);
+    state.routineRows = rows.map(normalizedTask);
+    renderRoutineRows();
+  } catch (error) {
+    showNotice(document.querySelector("#routines-notice"), error.message || "Could not load routines.", loadRoutines);
+  }
+}
+
+async function submitRoutine(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const data = new FormData(form);
+  const name = String(data.get("name")).trim();
+  const weekdays = data.getAll("weekdays").map(String);
+  const hours = Number(data.get("hours"));
+  const minute = Number(data.get("minute"));
+  const submit = document.querySelector("#add-routine-button");
+  if (weekdays.length === 0) {
+    showNotice(document.querySelector("#routines-notice"), "Choose at least one day for this activity.");
+    elements.routineDays.querySelector("input").focus();
+    return;
+  }
+  submit.disabled = true;
+  submit.textContent = "Adding…";
+  clearNotice(document.querySelector("#routines-notice"));
+
+  let createdTaskID = null;
+  try {
+    const task = await api("/tasks", jsonBody({ name }));
+    createdTaskID = Number(field(task, "ID", "id"));
+    if (!createdTaskID) throw new Error("The task was created, but its ID was missing.");
+    const schedules = await Promise.allSettled(weekdays.map((weekday) =>
+      api("/scheduled-tasks", jsonBody({ task_id: createdTaskID, weekday, hours, minute })),
+    ));
+    const failedSchedule = schedules.find((result) => result.status === "rejected");
+    if (failedSchedule) throw failedSchedule.reason;
+    form.reset();
+    elements.routineListDay.value = weekdays[0];
+    state.routinesDay = weekdays[0];
+    await loadRoutines();
+  } catch (error) {
+    if (createdTaskID) {
+      try {
+        await api(`/tasks/${createdTaskID}`, { method: "DELETE" });
+      } catch (_) {
+        // Keep the original API error visible if rollback is unavailable.
+      }
+    }
+    showNotice(document.querySelector("#routines-notice"), error.message || "Could not add this routine.", loadRoutines);
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Add routine";
+  }
+}
+
+function moveDay(offset) {
+  state.selectedDate = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), state.selectedDate.getDate() + offset);
+  setDayHeader();
+  pushRoute(currentRouteHash());
+  loadToday();
+}
+
+elements.menuToggle.addEventListener("click", () => {
+  const isOpen = elements.menuToggle.getAttribute("aria-expanded") === "true";
+  elements.menuPanel.hidden = isOpen;
+  elements.menuToggle.setAttribute("aria-expanded", String(!isOpen));
+  elements.menuToggle.setAttribute("aria-label", isOpen ? "Open navigation" : "Close navigation");
+});
+
+document.addEventListener("click", (event) => {
+  if (!elements.menuPanel.hidden && !elements.menuPanel.contains(event.target) && !elements.menuToggle.contains(event.target)) {
+    closeMenu();
+  }
+  const nav = event.target.closest("[data-view]");
+  if (nav) setView(nav.dataset.view);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeMenu();
+});
+
+document.querySelector("#previous-day").addEventListener("click", () => moveDay(-1));
+document.querySelector("#next-day").addEventListener("click", () => moveDay(1));
+elements.todayButton.addEventListener("click", () => {
+  state.selectedDate = startOfDay(new Date());
+  setView("today");
+});
+document.querySelector("#previous-month").addEventListener("click", () => changeMonth(-1));
+document.querySelector("#next-month").addEventListener("click", () => changeMonth(1));
+elements.routineForm.addEventListener("submit", submitRoutine);
+elements.routineListDay.addEventListener("change", loadRoutines);
+window.addEventListener("popstate", applyRouteFromHash);
+
+
+if (!window.location.hash) pushRoute(currentRouteHash());
+applyRouteFromHash();

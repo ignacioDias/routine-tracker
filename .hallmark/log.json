@@ -1,0 +1,22 @@
+[
+ {
+  "scope": "app",
+  "theme": "Dose",
+  "axes": "light/grotesk-sans/chromatic-green",
+  "prompt": "Build a light, fast routine tracker frontend with current-day activity toggles, day navigation, monthly calendar, and routine management.",
+  "shape": "app screen",
+  "nav": "compact hamburger menu with Today, Calendar, and Routines",
+  "signature": "animated completion check with immediate progress feedback",
+  "sections": "Today task list; month calendar; routine setup and weekday list",
+  "entry": "one row per scheduled activity, with a reversible completion toggle",
+  "fingerprint": "day navigation; progress strip; tactile check; weekday calendar; routine form",
+  "states": [
+   "loading",
+   "empty",
+   "error",
+   "full"
+  ],
+  "date": "2026-12-08",
+  "mode": "build"
+ }
+]
