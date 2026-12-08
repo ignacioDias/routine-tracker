@@ -17,6 +17,14 @@ const state = {
   editingTaskID: null,
   pendingDeleteTask: null,
   routinesDay: WEEKDAYS[new Date().getDay()],
+  pomodoro: {
+    mode: "focus",
+    remaining: 25 * 60,
+    endAt: null,
+    running: false,
+    completed: 0,
+    taskId: "",
+  },
 };
 
 const elements = {
@@ -29,6 +37,17 @@ const elements = {
   calendarView: document.querySelector("#calendar-view"),
   routinesView: document.querySelector("#routines-view"),
   tasksView: document.querySelector("#tasks-view"),
+  pomodoroView: document.querySelector("#pomodoro-view"),
+  pomodoroDisplay: document.querySelector("#pomodoro-display"),
+  pomodoroModeLabel: document.querySelector("#pomodoro-mode-label"),
+  pomodoroProgress: document.querySelector("#pomodoro-progress"),
+  pomodoroRing: document.querySelector("#pomodoro-ring"),
+  pomodoroStart: document.querySelector("#pomodoro-start"),
+  pomodoroReset: document.querySelector("#pomodoro-reset"),
+  pomodoroSkip: document.querySelector("#pomodoro-skip"),
+  pomodoroStatus: document.querySelector("#pomodoro-status"),
+  pomodoroSessions: document.querySelector("#pomodoro-sessions"),
+  pomodoroTask: document.querySelector("#pomodoro-task"),
   taskLibrary: document.querySelector("#task-library"),
   tasksEmpty: document.querySelector("#tasks-empty"),
   tasksNotice: document.querySelector("#tasks-notice"),
@@ -147,6 +166,7 @@ function currentRouteHash() {
   }
   if (state.view === "routines") return "#routines";
   if (state.view === "tasks") return "#tasks";
+  if (state.view === "pomodoro") return "#pomodoro";
   return `#today/${dateKey(state.selectedDate)}`;
 }
 
@@ -162,6 +182,7 @@ function setView(view, { updateURL = true } = {}) {
   elements.calendarView.hidden = view !== "calendar";
   elements.routinesView.hidden = view !== "routines";
   elements.tasksView.hidden = view !== "tasks";
+  elements.pomodoroView.hidden = view !== "pomodoro";
   elements.menuPanel.querySelectorAll("[data-view]").forEach((button) => {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -177,6 +198,7 @@ function setView(view, { updateURL = true } = {}) {
   if (view === "calendar") loadCalendar();
   if (view === "routines") loadRoutines();
   if (view === "tasks") loadTasks();
+  if (view === "pomodoro") loadPomodoroTasks();
 }
 
 function applyRouteFromHash() {
@@ -201,6 +223,10 @@ function applyRouteFromHash() {
   }
   if (view === "tasks") {
     setView("tasks", { updateURL: false });
+    return;
+  }
+  if (view === "pomodoro") {
+    setView("pomodoro", { updateURL: false });
     return;
   }
   if (view === "today" && parts[1]) {
@@ -731,6 +757,150 @@ async function submitRoutine(event) {
   }
 }
 
+const POMODORO_MODES = {
+  focus: { label: "Focus", seconds: 25 * 60 },
+  shortBreak: { label: "Short break", seconds: 5 * 60 },
+  longBreak: { label: "Long break", seconds: 15 * 60 },
+};
+const POMODORO_STORAGE_KEY = "routine-pomodoro-v1";
+const TIMER_CIRCUMFERENCE = 2 * Math.PI * 86;
+
+
+function persistPomodoro() {
+  try {
+    localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(state.pomodoro));
+  } catch (_) {
+    // The timer remains usable when storage is unavailable.
+  }
+}
+
+function restorePomodoro() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(POMODORO_STORAGE_KEY) || "null");
+    if (!saved || !POMODORO_MODES[saved.mode]) return;
+    state.pomodoro.mode = saved.mode;
+    state.pomodoro.completed = Math.max(0, Number(saved.completed) || 0);
+    state.pomodoro.taskId = String(saved.taskId || "");
+    state.pomodoro.running = Boolean(saved.running && Number.isFinite(saved.endAt));
+    state.pomodoro.endAt = state.pomodoro.running ? Number(saved.endAt) : null;
+    state.pomodoro.remaining = Math.max(0, Math.min(POMODORO_MODES[saved.mode].seconds, Number(saved.remaining) || 0));
+    if (state.pomodoro.running) {
+      state.pomodoro.remaining = Math.max(0, Math.ceil((state.pomodoro.endAt - Date.now()) / 1000));
+    }
+  } catch (_) {
+    // Ignore invalid or unavailable saved timer data.
+  }
+}
+
+function loadPomodoroTasks() {
+  api("/tasks").then((rows) => {
+    const selected = state.pomodoro.taskId;
+    elements.pomodoroTask.replaceChildren(new Option("No task selected", ""));
+    rows.forEach((row) => {
+      const id = String(field(row, "ID", "id"));
+      const name = String(field(row, "Name", "name") ?? "Activity");
+      elements.pomodoroTask.add(new Option(name, id));
+    });
+    if ([...elements.pomodoroTask.options].some((option) => option.value === selected)) {
+      elements.pomodoroTask.value = selected;
+    } else {
+      state.pomodoro.taskId = "";
+      persistPomodoro();
+    }
+  }).catch(() => {
+    elements.pomodoroStatus.textContent = "Tasks could not be loaded. You can still use the timer.";
+  });
+}
+
+function setPomodoroMode(mode, status = "") {
+  if (!POMODORO_MODES[mode]) return;
+  state.pomodoro.mode = mode;
+  state.pomodoro.running = false;
+  state.pomodoro.endAt = null;
+  state.pomodoro.remaining = POMODORO_MODES[mode].seconds;
+  document.querySelectorAll("[data-pomodoro-mode]").forEach((button) => {
+    const active = button.dataset.pomodoroMode === mode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  if (status) elements.pomodoroStatus.textContent = status;
+  persistPomodoro();
+  renderPomodoro();
+}
+
+function renderPomodoro() {
+  const timer = state.pomodoro;
+  const mode = POMODORO_MODES[timer.mode];
+  const remaining = Math.max(0, Math.ceil(timer.remaining));
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+  const elapsedRatio = 1 - remaining / mode.seconds;
+  elements.pomodoroDisplay.textContent = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  elements.pomodoroDisplay.dateTime = `PT${remaining}S`;
+  elements.pomodoroModeLabel.textContent = mode.label;
+  elements.pomodoroProgress.setAttribute("aria-label", `${mode.label} timer`);
+  elements.pomodoroProgress.setAttribute("aria-valuemax", String(mode.seconds));
+  elements.pomodoroProgress.setAttribute("aria-valuenow", String(remaining));
+  elements.pomodoroProgress.setAttribute("aria-valuetext", `${mode.label}, ${minutes} minutes ${seconds} seconds remaining`);
+  elements.pomodoroRing.style.strokeDasharray = String(TIMER_CIRCUMFERENCE);
+  elements.pomodoroRing.style.strokeDashoffset = String(TIMER_CIRCUMFERENCE * elapsedRatio);
+  elements.pomodoroStart.textContent = timer.running ? "Pause" : `Start ${mode.label.toLowerCase()}`;
+  elements.pomodoroSessions.textContent = `${timer.completed} focus ${timer.completed === 1 ? "session" : "sessions"} completed`;
+  document.title = timer.running ? `${elements.pomodoroDisplay.textContent} · ${mode.label} · routine` : "Routine, your day at a glance";
+}
+
+function completePomodoro() {
+  const finishedMode = state.pomodoro.mode;
+  state.pomodoro.running = false;
+  state.pomodoro.endAt = null;
+  state.pomodoro.remaining = 0;
+  if (finishedMode === "focus") {
+    state.pomodoro.completed += 1;
+    const nextMode = state.pomodoro.completed % 4 === 0 ? "longBreak" : "shortBreak";
+    setPomodoroMode(nextMode, `Focus session complete. Time for a ${POMODORO_MODES[nextMode].label.toLowerCase()}.`);
+  } else {
+    setPomodoroMode("focus", `${POMODORO_MODES[finishedMode].label} complete. Ready to focus again?`);
+  }
+}
+
+function tickPomodoro() {
+  if (!state.pomodoro.running) return;
+  state.pomodoro.remaining = Math.max(0, Math.ceil((state.pomodoro.endAt - Date.now()) / 1000));
+  if (state.pomodoro.remaining === 0) {
+    completePomodoro();
+  } else {
+    renderPomodoro();
+    persistPomodoro();
+  }
+}
+
+function togglePomodoro() {
+  if (state.pomodoro.running) {
+    state.pomodoro.remaining = Math.max(0, Math.ceil((state.pomodoro.endAt - Date.now()) / 1000));
+    state.pomodoro.running = false;
+    state.pomodoro.endAt = null;
+    elements.pomodoroStatus.textContent = "Timer paused. Pick up whenever you’re ready.";
+  } else {
+    if (state.pomodoro.remaining <= 0) state.pomodoro.remaining = POMODORO_MODES[state.pomodoro.mode].seconds;
+    state.pomodoro.running = true;
+    state.pomodoro.endAt = Date.now() + state.pomodoro.remaining * 1000;
+    elements.pomodoroStatus.textContent = state.pomodoro.mode === "focus"
+      ? "You’ve got this. Stay with one thing."
+      : "Take a breath. This time is yours.";
+  }
+  persistPomodoro();
+  renderPomodoro();
+}
+
+function skipPomodoro() {
+  if (state.pomodoro.mode === "focus") {
+    const nextMode = state.pomodoro.completed > 0 && state.pomodoro.completed % 4 === 0 ? "longBreak" : "shortBreak";
+    setPomodoroMode(nextMode, `Skipped ahead. Take a ${POMODORO_MODES[nextMode].label.toLowerCase()}.`);
+  } else {
+    setPomodoroMode("focus", "Break skipped. Ready to focus again?");
+  }
+}
+
 function moveDay(offset) {
   state.selectedDate = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), state.selectedDate.getDate() + offset);
   setDayHeader();
@@ -773,7 +943,19 @@ elements.deleteTaskDialog.addEventListener("close", () => {
   elements.deleteTaskError.hidden = true;
 });
 window.addEventListener("popstate", applyRouteFromHash);
-
+elements.pomodoroStart.addEventListener("click", togglePomodoro);
+elements.pomodoroReset.addEventListener("click", () => setPomodoroMode(state.pomodoro.mode, "Timer reset."));
+elements.pomodoroSkip.addEventListener("click", skipPomodoro);
+elements.pomodoroTask.addEventListener("change", () => {
+  state.pomodoro.taskId = elements.pomodoroTask.value;
+  persistPomodoro();
+});
+document.querySelectorAll("[data-pomodoro-mode]").forEach((button) => {
+  button.addEventListener("click", () => setPomodoroMode(button.dataset.pomodoroMode, `${POMODORO_MODES[button.dataset.pomodoroMode].label} selected.`));
+});
+restorePomodoro();
+renderPomodoro();
+window.setInterval(tickPomodoro, 250);
 
 if (!window.location.hash) pushRoute(currentRouteHash());
 applyRouteFromHash();

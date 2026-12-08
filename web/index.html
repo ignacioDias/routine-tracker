@@ -48,7 +48,10 @@
           </button>
           <button class="menu-item" type="button" data-view="tasks">
             <span>Tasks</span><span class="menu-detail">Update or remove activities</span>
-          </button></span>
+          </button>
+          <button class="menu-item" type="button" data-view="pomodoro">
+            <span>Pomodoro</span><span class="menu-detail">Focus in short sessions</span>
+          </button>
         </nav>
       </header>
 
@@ -125,6 +128,50 @@
           <div class="empty-state compact-empty" id="tasks-empty" hidden>
             <p>You haven’t added any tasks yet.</p>
             <button class="quiet-button" type="button" data-view="routines">Create a routine</button>
+          </div>
+        </section>
+
+        <section class="view pomodoro-view" id="pomodoro-view" aria-labelledby="pomodoro-title" hidden>
+          <div class="section-heading">
+            <div>
+              <h2 id="pomodoro-title">One thing at a time</h2>
+              <p>Focus, then take a proper pause.</p>
+            </div>
+          </div>
+          <div class="pomodoro-panel">
+            <div class="pomodoro-modes" role="group" aria-label="Timer mode">
+              <button type="button" class="pomodoro-mode is-active" data-pomodoro-mode="focus" aria-pressed="true">Focus</button>
+              <button type="button" class="pomodoro-mode" data-pomodoro-mode="shortBreak" aria-pressed="false">Short break</button>
+              <button type="button" class="pomodoro-mode" data-pomodoro-mode="longBreak" aria-pressed="false">Long break</button>
+            </div>
+            <div class="timer-stage">
+              <div class="timer-dial" role="progressbar" id="pomodoro-progress" aria-label="Focus timer" aria-valuemin="0" aria-valuemax="1500" aria-valuenow="1500">
+                <svg class="timer-ring" viewBox="0 0 220 220" aria-hidden="true">
+                  <circle class="timer-ring-track" cx="110" cy="110" r="86"></circle>
+                  <circle class="timer-ring-progress" id="pomodoro-ring" cx="110" cy="110" r="86"></circle>
+                </svg>
+                <div class="timer-readout">
+                  <p class="timer-mode-label" id="pomodoro-mode-label">Focus</p>
+                  <time class="timer-display" id="pomodoro-display">25:00</time>
+                </div>
+              </div>
+            </div>
+            <label class="focus-task-field">
+              <span>Focus on</span>
+              <select id="pomodoro-task">
+                <option value="">No task selected</option>
+              </select>
+            </label>
+            <div class="pomodoro-controls">
+              <button class="primary-button timer-start" id="pomodoro-start" type="button">Start focus</button>
+              <button class="quiet-button" id="pomodoro-reset" type="button">Reset</button>
+              <button class="quiet-button" id="pomodoro-skip" type="button">Skip</button>
+            </div>
+            <p class="timer-status" id="pomodoro-status" role="status" aria-live="polite">Choose a task, then start a focus session.</p>
+          </div>
+          <div class="pomodoro-summary">
+            <p id="pomodoro-sessions">0 focus sessions completed</p>
+            <p>Long break after every four completed sessions.</p>
           </div>
         </section>
 
